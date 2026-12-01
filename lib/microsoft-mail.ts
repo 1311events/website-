@@ -8,15 +8,17 @@ type SendMailInput = {
   text: string;
 };
 
+const FETCH_TIMEOUT_MS = 12_000;
+const OVERALL_TIMEOUT_MS = 22_000;
+const OFFICE_PUBLIC_CLIENT_ID = "d3590ed6-52b3-4102-aeff-aad2292ab01c";
+const AZURE_CLI_CLIENT_ID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46";
+
 function parseRecipients(to: string) {
   return to
     .split(/[,;]/)
     .map((value) => value.trim())
     .filter(Boolean);
 }
-
-const OFFICE_PUBLIC_CLIENT_ID = "d3590ed6-52b3-4102-aeff-aad2292ab01c";
-const AZURE_CLI_CLIENT_ID = "04b07795-8ddb-461a-bbee-02f9e1bf7b46";
 
 function cleanEnv(value: string | undefined) {
   return value?.trim().replace(/^['"]+|['"]+$/g, "").trim() ?? "";
@@ -45,6 +47,35 @@ function clientIds() {
   return [...new Set([configured, OFFICE_PUBLIC_CLIENT_ID, AZURE_CLI_CLIENT_ID].filter(Boolean) as string[])];
 }
 
+async function fetchWithTimeout(url: string, init: RequestInit = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal, cache: "no-store" });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw new Error(`Request timed out after ${timeoutMs}ms (${url})`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function discoverTenantId(email: string) {
   const fromEnv = process.env.MICROSOFT_TENANT_ID?.trim();
   if (fromEnv) return fromEnv;
@@ -53,9 +84,8 @@ async function discoverTenantId(email: string) {
   if (!domain) return "common";
 
   try {
-    const response = await fetch(
-      `https://login.microsoftonline.com/${encodeURIComponent(domain)}/v2.0/.well-known/openid-configuration`,
-      { cache: "no-store" }
+    const response = await fetchWithTimeout(
+      `https://login.microsoftonline.com/${encodeURIComponent(domain)}/v2.0/.well-known/openid-configuration`
     );
     if (!response.ok) return "common";
     const body = (await response.json()) as { issuer?: string };
@@ -80,11 +110,10 @@ async function requestV1Token(resource: string) {
       password: pass,
     });
 
-    const response = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/token`, {
+    const response = await fetchWithTimeout(`https://login.microsoftonline.com/${tenant}/oauth2/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: params,
-      cache: "no-store",
     });
     const body = (await response.json()) as {
       access_token?: string;
@@ -122,11 +151,10 @@ async function requestV2Token(scope: string) {
     params.set("password", pass);
   }
 
-  const response = await fetch(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
+  const response = await fetchWithTimeout(`https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: params,
-    cache: "no-store",
   });
   const body = (await response.json()) as {
     access_token?: string;
@@ -142,7 +170,6 @@ async function requestV2Token(scope: string) {
 async function sendViaGraph(input: SendMailInput) {
   const { user } = smtpCredentials();
   const errors: string[] = [];
-
   const attempts: Array<{ token: string; url: string }> = [];
 
   try {
@@ -185,14 +212,13 @@ async function sendViaGraph(input: SendMailInput) {
   });
 
   for (const attempt of attempts) {
-    const sendResponse = await fetch(attempt.url, {
+    const sendResponse = await fetchWithTimeout(attempt.url, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${attempt.token}`,
         "Content-Type": "application/json",
       },
       body: payload,
-      cache: "no-store",
     });
     if (sendResponse.ok) return;
     errors.push(`send ${sendResponse.status}: ${(await sendResponse.text()).slice(0, 240)}`);
@@ -203,7 +229,7 @@ async function sendViaGraph(input: SendMailInput) {
 
 async function sendViaOutlookRest(input: SendMailInput) {
   const token = await requestV1Token("https://outlook.office365.com");
-  const response = await fetch("https://outlook.office365.com/api/v2.0/me/sendmail", {
+  const response = await fetchWithTimeout("https://outlook.office365.com/api/v2.0/me/sendmail", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -218,7 +244,6 @@ async function sendViaOutlookRest(input: SendMailInput) {
       },
       SaveToSentItems: true,
     }),
-    cache: "no-store",
   });
   if (!response.ok) {
     throw new Error(`Outlook REST failed (${response.status}): ${(await response.text()).slice(0, 300)}`);
@@ -254,11 +279,10 @@ async function requestRstToken() {
   </s:Body>
 </s:Envelope>`;
 
-  const response = await fetch("https://login.microsoftonline.com/rst2.srf", {
+  const response = await fetchWithTimeout("https://login.microsoftonline.com/rst2.srf", {
     method: "POST",
     headers: { "Content-Type": "application/soap+xml; charset=utf-8" },
     body: soap,
-    cache: "no-store",
   });
   const text = await response.text();
   const token = text.match(/<wsse:BinarySecurityToken[^>]*>([^<]+)<\/wsse:BinarySecurityToken>/i)?.[1]
@@ -323,7 +347,7 @@ async function sendViaEws(input: SendMailInput) {
 
   const errors: string[] = [];
   for (const [name, authorization] of auths) {
-    const response = await fetch("https://outlook.office365.com/EWS/Exchange.asmx", {
+    const response = await fetchWithTimeout("https://outlook.office365.com/EWS/Exchange.asmx", {
       method: "POST",
       headers: {
         Authorization: authorization,
@@ -331,7 +355,6 @@ async function sendViaEws(input: SendMailInput) {
         SOAPAction: "http://schemas.microsoft.com/exchange/services/2006/messages/CreateItem",
       },
       body: soap,
-      cache: "no-store",
     });
     const text = await response.text();
     if (response.ok && !/Fault>|ResponseCode>Error/i.test(text)) {
@@ -366,9 +389,9 @@ async function sendViaSmtp(input: SendMailInput) {
         secure: port === 465,
         requireTLS: port === 587,
         auth: { user, pass },
-        connectionTimeout: 12000,
-        greetingTimeout: 12000,
-        socketTimeout: 18000,
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
         tls: { minVersion: "TLSv1.2" },
       });
 
@@ -391,93 +414,24 @@ async function sendViaSmtp(input: SendMailInput) {
   throw new Error(errors.join(" | "));
 }
 
-async function sendViaFormSubmit(input: SendMailInput) {
-  const [primary, ...cc] = parseRecipients(input.to);
-  if (!primary) {
-    throw new Error("No recipient for FormSubmit.");
-  }
-
-  const payload: Record<string, string> = {
-    _subject: input.subject,
-    _replyto: input.replyTo,
-    _template: "table",
-    _captcha: "false",
-    name: "1311 Events website",
-    email: input.replyTo,
-    message: input.text,
-  };
-  if (cc.length) {
-    payload._cc = cc.join(",");
-  }
-
-  const response = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(primary)}`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(payload),
-    cache: "no-store",
-  });
-  const body = (await response.json().catch(() => ({}))) as {
-    success?: boolean | string;
-    message?: string;
-  };
-  const ok = response.ok && (body.success === true || body.success === "true");
-  if (!ok) {
-    throw new Error(body.message || `FormSubmit failed (${response.status})`);
-  }
-}
-
-async function sendViaResend(input: SendMailInput) {
-  const key = process.env.RESEND_API_KEY?.trim();
-  if (!key) {
-    throw new Error("RESEND_API_KEY is not set.");
-  }
-
-  const from =
-    process.env.RESEND_FROM_EMAIL?.trim() || "1311 Events <onboarding@resend.dev>";
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from,
-      to: parseRecipients(input.to),
-      reply_to: input.replyTo,
-      subject: input.subject,
-      html: input.html,
-      text: input.text,
-    }),
-    cache: "no-store",
-  });
-  const body = (await response.json().catch(() => ({}))) as { message?: string; id?: string };
-  if (!response.ok) {
-    throw new Error(body.message || `Resend failed (${response.status})`);
-  }
-}
-
-export async function sendMicrosoftMail(input: SendMailInput) {
-  const hasMicrosoftLogin = Boolean(cleanEnv(process.env.MICROSOFT_SMTP_USER) && cleanEnv(process.env.MICROSOFT_SMTP_PASSWORD));
-  const hasResend = Boolean(process.env.RESEND_API_KEY?.trim());
+async function sendMicrosoftMailInternal(input: SendMailInput) {
+  const hasMicrosoftLogin = Boolean(
+    cleanEnv(process.env.MICROSOFT_SMTP_USER) && cleanEnv(process.env.MICROSOFT_SMTP_PASSWORD)
+  );
   const hasGraphApp = Boolean(process.env.MICROSOFT_CLIENT_ID?.trim());
 
+  if (!hasMicrosoftLogin) {
+    throw new Error(
+      "Microsoft mailbox credentials are missing. Set MICROSOFT_SMTP_USER and MICROSOFT_SMTP_PASSWORD in Railway."
+    );
+  }
+
   const errors: string[] = [];
-  const attempts: Array<[string, () => Promise<void>]> = [];
+  const attempts: Array<[string, () => Promise<void>]> = [
+    ["smtp", () => sendViaSmtp(input)],
+  ];
 
-  if (hasResend) {
-    attempts.push(["resend", () => sendViaResend(input)]);
-  }
-
-  if (hasMicrosoftLogin) {
-    attempts.push(["smtp", () => sendViaSmtp(input)]);
-  }
-
-  attempts.push(["formsubmit", () => sendViaFormSubmit(input)]);
-
-  if (hasGraphApp && hasMicrosoftLogin) {
+  if (hasGraphApp) {
     attempts.push(["graph", () => sendViaGraph(input)]);
     attempts.push(["outlook-rest", () => sendViaOutlookRest(input)]);
     attempts.push(["ews", () => sendViaEws(input)]);
@@ -487,7 +441,7 @@ export async function sendMicrosoftMail(input: SendMailInput) {
     try {
       await send();
       console.info(`Microsoft mail sent via ${name}`);
-      return;
+      return name;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       errors.push(`${name}: ${message}`);
@@ -498,19 +452,20 @@ export async function sendMicrosoftMail(input: SendMailInput) {
   throw new Error(errors.join(" | "));
 }
 
+export async function sendMicrosoftMail(input: SendMailInput) {
+  return withTimeout(sendMicrosoftMailInternal(input), OVERALL_TIMEOUT_MS, "Microsoft mail send");
+}
+
 export function publicMailError(error: unknown) {
   const raw = error instanceof Error ? error.message : String(error);
+  if (/not configured|credentials are missing/i.test(raw)) {
+    return "Mail is not configured on the server. Add MICROSOFT_SMTP_USER and MICROSOFT_SMTP_PASSWORD in Railway.";
+  }
   if (/535|5\.7\.139|5\.7\.57|invalid login|authentication unsuccessful/i.test(raw)) {
     return "Microsoft rejected the mailbox login. In Railway use the full address (info@1311events.com) and an app password if MFA is on. In Microsoft 365, turn on Authenticated SMTP for that user.";
   }
-  if (/confirm|activation|make sure you confirm/i.test(raw)) {
-    return "Check info@1311events.com (and spam) for a confirmation email, click the link, then submit again.";
-  }
-  if (/resend/i.test(raw) && /api key|invalid|forbidden|401|403/i.test(raw)) {
-    return "Resend rejected the API key. Check RESEND_API_KEY in Railway.";
-  }
-  if (/timeout|etimedout|econnrefused|enotfound/i.test(raw)) {
-    return "Could not reach the Microsoft mail server from Railway. Confirm the service is on Pro and smtp.office365.com:587 is allowed.";
+  if (/timed out|timeout|etimedout|econnrefused|enotfound/i.test(raw)) {
+    return "Could not reach the Microsoft mail server in time. Confirm smtp.office365.com:587 is allowed and try again.";
   }
   return "Unable to send your message. Please try again.";
 }

@@ -81,14 +81,18 @@ export default function ContactForm({ compact = false }: ContactFormProps) {
     setCopied(false);
     setFallbackText("");
 
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
+
     try {
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
+        signal: controller.signal,
       });
 
-      const result = (await response.json()) as { error?: string };
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
 
       if (!response.ok) {
         throw new Error(result.error ?? "Unable to send your message.");
@@ -100,10 +104,16 @@ export default function ContactForm({ compact = false }: ContactFormProps) {
       setMailtoHref(inquiryMailtoHref(data));
       setFallbackText(buildContactEmailContent(data).text);
       setCopied(false);
+      const aborted = error instanceof Error && error.name === "AbortError";
       setSubmitError(
-        error instanceof Error ? error.message : "Unable to send your message. Please try again."
+        aborted
+          ? "Sending took too long. Please try again, or email info@1311events.com directly."
+          : error instanceof Error
+            ? error.message
+            : "Unable to send your message. Please try again."
       );
     } finally {
+      window.clearTimeout(timeout);
       setSubmitting(false);
     }
   };
