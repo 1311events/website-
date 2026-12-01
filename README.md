@@ -22,7 +22,7 @@ Copy `.env.example` and set:
 
 ```env
 RESEND_API_KEY=re_xxxxxxxx
-RESEND_FROM_EMAIL=1311 Events <inquiries@your-verified-domain.com>
+RESEND_FROM_EMAIL=1311 Events <inquiries@briggsbrothersranch.com>
 CONTACT_RECIPIENT=info@1311events.com
 ```
 
