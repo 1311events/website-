@@ -1,6 +1,6 @@
 # 1311 Events
 
-Next.js site for [1311events.com](https://www.1311events.com).
+Next.js site for [1311events.com](https://www.1311events.com). Hosted on Railway.
 
 ## Getting Started
 
@@ -10,18 +10,24 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
-## Contact / inquiry email (Microsoft only)
+## Contact / rental inquiry email
 
-The rental and contact forms POST to `/api/contact`, which sends mail through the Microsoft mailbox (SMTP first, then optional Graph). **Resend is not used.**
+The contact form (including cart → quote) POSTs to `/api/contact`. Delivery order:
 
-Copy `.env.example` and set at least:
+1. **Resend** (recommended) — HTTPS, reliable on Railway
+2. **FormSubmit** — HTTPS fallback (inbox must confirm once)
+3. **Microsoft SMTP** — optional legacy; often fails or hangs on Railway
+
+Copy `.env.example` and set:
 
 ```env
-MICROSOFT_SMTP_USER=info@1311events.com
-MICROSOFT_SMTP_PASSWORD=your-microsoft-app-password
+RESEND_API_KEY=re_xxxxxxxx
+RESEND_FROM_EMAIL=1311 Events <inquiries@your-verified-domain.com>
 CONTACT_RECIPIENT=info@1311events.com
 ```
 
-On Railway: open the 1311 service → **Variables** → set the same keys → redeploy. Remove any `RESEND_*` variables.
+`RESEND_FROM_EMAIL` must use a domain verified in [Resend → Domains](https://resend.com/domains). Sending **to** `info@1311events.com` does not require that domain to be verified — only the From address does.
 
-If MFA is enabled on the mailbox, use a Microsoft **app password**. In Microsoft 365 admin, enable **Authenticated SMTP** for `info@1311events.com`.
+On Railway: open the 1311 service → **Variables** → set the keys above → wait for redeploy.
+
+Optional Microsoft vars (`MICROSOFT_SMTP_USER` / `MICROSOFT_SMTP_PASSWORD`) are not required when Resend is configured.
