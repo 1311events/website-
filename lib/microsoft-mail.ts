@@ -232,8 +232,11 @@ export function publicMailError(error: unknown) {
   if (/RESEND_API_KEY is not set/i.test(raw) && /formsubmit/i.test(raw)) {
     return "Email delivery is not configured. Add RESEND_API_KEY in Railway (Variables), then redeploy.";
   }
+  if (/smtp_auth_disabled|SmtpClientAuthentication is disabled/i.test(raw)) {
+    return "Microsoft 365 has Authenticated SMTP turned off for this tenant. In admin.microsoft.com: Settings → Org settings → Mail, allow SMTP AUTH, then for admin@1311events.com turn on Authenticated SMTP under Mail → Manage email apps.";
+  }
   if (/535|5\.7\.139|5\.7\.57|invalid login|authentication unsuccessful/i.test(raw)) {
-    return "Mailbox login failed and no working Resend key is set. In Railway, add RESEND_API_KEY (and RESEND_FROM_EMAIL on a verified domain), or fix MICROSOFT_SMTP_USER / MICROSOFT_SMTP_PASSWORD (app password if MFA is on).";
+    return "Mailbox login failed. Use an app password for admin@ if 2FA is on, and confirm Authenticated SMTP is enabled for the mailbox.";
   }
   if (/confirm|activation|make sure you confirm|open this page through a web server/i.test(raw)) {
     return "Check info@1311events.com (and spam) for a FormSubmit confirmation email, click the link, then submit again — or add RESEND_API_KEY in Railway.";
