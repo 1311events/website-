@@ -186,14 +186,14 @@ export async function sendMicrosoftMail(input: SendMailInput) {
     attempts.push(["resend", () => sendViaResend(input)]);
   }
 
-  // Lightweight HTTPS fallback (needs prior FormSubmit activation for the inbox).
-  attempts.push(["formsubmit", () => sendViaFormSubmit(input)]);
-
-  // Microsoft SMTP often hangs/rejects on Railway. Only try when explicitly enabled.
+  // Sign in as MICROSOFT_SMTP_USER (admin@) and deliver to CONTACT_RECIPIENT (info@).
   const enableSmtp = /^(1|true|yes)$/i.test(process.env.ENABLE_MICROSOFT_SMTP?.trim() ?? "");
   if (hasMicrosoftLogin && enableSmtp) {
     attempts.push(["smtp", () => sendViaSmtp(input)]);
   }
+
+  // Lightweight HTTPS fallback (needs prior FormSubmit activation for the inbox).
+  attempts.push(["formsubmit", () => sendViaFormSubmit(input)]);
 
   if (!hasResend && !hasMicrosoftLogin) {
     console.warn(
