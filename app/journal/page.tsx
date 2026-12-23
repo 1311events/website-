@@ -1,12 +1,5 @@
-import { pageMetadata } from "@/lib/seo";
-import JournalListing from "@/components/JournalListing";
-
-export const metadata = pageMetadata(
-  "/journal",
-  "The 13 Eleven Event Journal",
-  "Monthly insights, inspiration, and stories behind elevated events and hospitality in Hawaiʻi."
-);
+import { permanentRedirect } from "next/navigation";
 
 export default function JournalPage() {
-  return <JournalListing />;
+  permanentRedirect("/blog");
 }

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { ArrowRight, Search } from "lucide-react";
-import { journalPosts } from "@/lib/journal";
+import { blogPostPath, journalPosts } from "@/lib/journal";
 import { IMAGE_QUALITY, SIZES } from "@/lib/image";
 
 export default function JournalListing() {
@@ -54,11 +54,11 @@ export default function JournalListing() {
           {filtered.map((post) => (
             <Link
               key={post.slug}
-              href={`/journal/${post.slug}`}
+              href={blogPostPath(post.slug)}
               className="group bg-white border border-[#D3D3C7] overflow-hidden hover:shadow-md transition-shadow"
             >
               <div className="aspect-[16/9] relative overflow-hidden">
-                <Image src={post.image} alt={post.title} fill sizes={SIZES.third} quality={IMAGE_QUALITY} className="object-cover" />
+                <Image src={post.image} alt={post.imageAlt} fill sizes={SIZES.third} quality={IMAGE_QUALITY} className="object-cover" />
               </div>
               <div className="p-5">
                 <p className="text-[10px] uppercase tracking-[0.25em] text-[#AF8858] mb-2" style={{ fontFamily: "var(--font-body)" }}>

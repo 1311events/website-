@@ -21,6 +21,8 @@ const nextConfig: NextConfig = {
       { source: "/food-beverage/:path*", destination: "/seafood", permanent: true },
       { source: "/caviar", destination: "https://memoirshawaii.com", permanent: false },
       { source: "/order-caviar", destination: "https://memoirshawaii.com", permanent: false },
+      { source: "/journal", destination: "/blog", permanent: true },
+      { source: "/journal/:slug", destination: "/blog/:slug", permanent: true },
     ];
   },
   images: {

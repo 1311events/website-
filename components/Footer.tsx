@@ -11,7 +11,7 @@ const navLinks = [
   { label: "Equipment Rentals", href: "/inventory" },
   { label: "Gallery", href: "/gallery" },
   { label: "Food & Beverage", href: "/seafood" },
-  { label: "Journal", href: "/journal" },
+  { label: "Blog", href: "/blog" },
   { label: "Cart", href: "/cart" },
   { label: "Contact", href: "/contact" },
 ];

@@ -3,7 +3,7 @@ import Image from "next/image";
 import { ArrowRight } from "lucide-react";
 import { IMAGE_QUALITY, SIZES } from "@/lib/image";
 import { pageMetadata } from "@/lib/seo";
-import { journalPosts } from "@/lib/journal";
+import { blogPostPath, journalPosts } from "@/lib/journal";
 
 export const metadata = pageMetadata(
   "/about",
@@ -116,11 +116,11 @@ export default function AboutPage() {
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-            {journalPosts.map((post) => (
-              <Link key={post.slug} href={`/journal/${post.slug}`}
+            {journalPosts.slice(0, 3).map((post) => (
+              <Link key={post.slug} href={blogPostPath(post.slug)}
                 className="group bg-white border border-[#D3D3C7] overflow-hidden hover:shadow-md transition-shadow">
                 <div className="aspect-[16/9] relative overflow-hidden">
-                  <Image src={post.image} alt={post.title} fill sizes={SIZES.third} quality={IMAGE_QUALITY} className="object-cover" />
+                  <Image src={post.image} alt={post.imageAlt} fill sizes={SIZES.third} quality={IMAGE_QUALITY} className="object-cover" />
                 </div>
                 <div className="p-5">
                   <p className="text-[10px] uppercase tracking-[0.25em] text-[#AF8858] mb-2"
@@ -140,7 +140,7 @@ export default function AboutPage() {
             ))}
           </div>
           <div className="text-center mt-8">
-            <Link href="/journal"
+            <Link href="/blog"
               className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.2em] text-[#AF8858] hover:text-[#C5A070] transition-colors"
               style={{ fontFamily: "var(--font-body)", fontWeight: 500 }}>
               View All Articles <ArrowRight size={13} />
